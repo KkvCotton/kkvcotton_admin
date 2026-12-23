@@ -1,0 +1,748 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:kkvcotton_admin_frontend/core/config/app_config.dart';
+import 'package:kkvcotton_admin_frontend/core/utils/responsive_layout.dart';
+import 'package:kkvcotton_admin_frontend/customer/core/layout/customer_scaffold.dart';
+import 'package:kkvcotton_admin_frontend/customer/shared/models/customer_models.dart';
+import 'package:kkvcotton_admin_frontend/customer/shared/widgets/customer_product_card.dart';
+import 'package:kkvcotton_admin_frontend/theme/app_colors.dart';
+import 'package:kkvcotton_admin_frontend/theme/app_spacing.dart';
+import 'package:kkvcotton_admin_frontend/theme/app_typography.dart';
+
+import '../providers/home_provider.dart';
+
+class CustomerHomeView extends ConsumerStatefulWidget {
+  const CustomerHomeView({super.key});
+
+  @override
+  ConsumerState<CustomerHomeView> createState() => _CustomerHomeViewState();
+}
+
+class _CustomerHomeViewState extends ConsumerState<CustomerHomeView> {
+  final PageController _bannerController = PageController();
+  int _currentBannerIndex = 0;
+  Timer? _bannerTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _startBannerTimer();
+  }
+
+  void _startBannerTimer() {
+    _bannerTimer?.cancel();
+    _bannerTimer = Timer.periodic(const Duration(seconds: 6), (timer) {
+      if (_bannerController.hasClients) {
+        final next = _currentBannerIndex + 1;
+        _bannerController.animateToPage(
+          next,
+          duration: const Duration(milliseconds: 500),
+          curve: Curves.easeOutCubic,
+        );
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _bannerTimer?.cancel();
+    _bannerController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bannersAsync = ref.watch(activeBannersProvider);
+    final categoriesAsync = ref.watch(categoryTreeProvider);
+    final featuredAsync = ref.watch(featuredProductsProvider);
+    final isMobile = ResponsiveLayout.isMobile(context);
+
+    return CustomerScaffold(
+      body: ResponsiveContainer(
+        padding: EdgeInsets.symmetric(
+          horizontal: isMobile ? AppSpacing.md : AppSpacing.xl,
+          vertical: isMobile ? AppSpacing.md : AppSpacing.lg,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // 1. Editorial Split Hero Card
+            _buildHeroSection(bannersAsync, isMobile),
+            const SizedBox(height: AppSpacing.xxl),
+
+            // 2. Shop by Category
+            _buildCategorySection(categoriesAsync, isMobile),
+            const SizedBox(height: AppSpacing.xxl),
+
+            // 3. Featured Cotton Pieces
+            _buildFeaturedSection(featuredAsync, isMobile),
+            const SizedBox(height: AppSpacing.xxl),
+
+            // 4. Farm-to-Loom Transparency Split Banner
+            _buildTransparencyBanner(isMobile),
+            const SizedBox(height: AppSpacing.xxl),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeroSection(
+    AsyncValue<List<CustomerBanner>> bannersAsync,
+    bool isMobile,
+  ) {
+    return bannersAsync.when(
+      loading: () => _buildSplitHeroCard(
+        isMobile: isMobile,
+        eyebrow: 'Winter Harvest Collection 2026',
+        title: 'Unbleached organic cotton, woven for quiet mornings.',
+        subtitle: 'Breathable 300-thread-count percale, handloom mulmul, and combed bath linens—every piece carries a QR passport back to its Coimbatore farm lot.',
+        imageUrl: null,
+        targetUrl: '/products',
+      ),
+      error: (_, _) => _buildSplitHeroCard(
+        isMobile: isMobile,
+        eyebrow: 'Winter Harvest Collection 2026',
+        title: 'Unbleached organic cotton, woven for quiet mornings.',
+        subtitle: 'Breathable 300-thread-count percale, handloom mulmul, and combed bath linens—every piece carries a QR passport back to its Coimbatore farm lot.',
+        imageUrl: null,
+        targetUrl: '/products',
+      ),
+      data: (banners) {
+        if (banners.isEmpty) {
+          return _buildSplitHeroCard(
+            isMobile: isMobile,
+            eyebrow: 'Winter Harvest Collection 2026',
+            title: 'Unbleached organic cotton, woven for quiet mornings.',
+            subtitle: 'Breathable 300-thread-count percale, handloom mulmul, and combed bath linens—every piece carries a QR passport back to its Coimbatore farm lot.',
+            imageUrl: null,
+            targetUrl: '/products',
+          );
+        }
+
+        if (banners.length == 1) {
+          final b = banners.first;
+          final resolvedImg =
+              (isMobile &&
+                  b.mobileImageUrl != null &&
+                  b.mobileImageUrl!.trim().isNotEmpty)
+              ? b.mobileImageUrl!
+              : b.imageUrl;
+          return _buildSplitHeroCard(
+            isMobile: isMobile,
+            eyebrow: 'Featured Storefront Release',
+            title: b.title.isNotEmpty
+                ? b.title
+                : 'Unbleached organic cotton, woven for quiet mornings.',
+            subtitle: (b.subtitle != null && b.subtitle!.trim().isNotEmpty)
+                ? b.subtitle!
+                : 'Breathable handloom cotton woven directly from Pollachi and Coimbatore partner looms.',
+            imageUrl: resolvedImg,
+            targetUrl: (b.targetUrl != null && b.targetUrl!.isNotEmpty)
+                ? b.targetUrl!
+                : '/products',
+          );
+        }
+
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              height: isMobile ? 480 : 390,
+              child: PageView.builder(
+                controller: _bannerController,
+                itemCount: banners.length * 1000,
+                onPageChanged: (idx) {
+                  setState(() => _currentBannerIndex = idx);
+                },
+                itemBuilder: (context, idx) {
+                  final b = banners[idx % banners.length];
+                  final resolvedImg =
+                      (isMobile &&
+                          b.mobileImageUrl != null &&
+                          b.mobileImageUrl!.trim().isNotEmpty)
+                      ? b.mobileImageUrl!
+                      : b.imageUrl;
+                  return _buildSplitHeroCard(
+                    isMobile: isMobile,
+                    eyebrow: 'Featured Collection',
+                    title: b.title,
+                    subtitle: b.subtitle ?? 'Breathable handloom cotton woven directly from Coimbatore farms.',
+                    imageUrl: resolvedImg,
+                    targetUrl: (b.targetUrl != null && b.targetUrl!.isNotEmpty)
+                        ? b.targetUrl!
+                        : '/products',
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(banners.length, (i) {
+                final selected = (_currentBannerIndex % banners.length) == i;
+                return AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  margin: const EdgeInsets.symmetric(horizontal: 4),
+                  width: selected ? 20 : 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? AppColors.earthBrown
+                        : AppColors.naturalBeige,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                );
+              }),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildSplitHeroCard({
+    required bool isMobile,
+    required String eyebrow,
+    required String title,
+    required String subtitle,
+    required String? imageUrl,
+    required String targetUrl,
+  }) {
+    final textBlock = Container(
+      padding: EdgeInsets.all(isMobile ? AppSpacing.lg : AppSpacing.xxl),
+      color: AppColors.warmCream,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+            decoration: BoxDecoration(
+              color: AppColors.naturalBeige.withValues(alpha: 0.45),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Text(
+              eyebrow,
+              style: AppTypography.labelSmall.copyWith(
+                color: AppColors.earthBrownDark,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Text(
+            title,
+            style:
+                (isMobile
+                        ? AppTypography.headlineLarge
+                        : AppTypography.displayLarge)
+                    .copyWith(
+                      color: AppColors.deepCharcoal,
+                      fontWeight: FontWeight.w700,
+                      height: 1.15,
+                    ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Text(
+            subtitle,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.bodyMedium.copyWith(
+              color: AppColors.textSecondary,
+              height: 1.5,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              ElevatedButton(
+                onPressed: () => context.push(targetUrl),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.earthBrownDark,
+                  foregroundColor: AppColors.cottonWhite,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.lg,
+                    vertical: 14,
+                  ),
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: AppSpacing.roundedMd,
+                  ),
+                ),
+                child: Text(
+                  'Shop Collection',
+                  style: AppTypography.labelLarge.copyWith(
+                    color: AppColors.cottonWhite,
+                  ),
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => context.push('/traceability'),
+                icon: const Icon(Icons.qr_code_2, size: 18),
+                label: Text(
+                  'Trace Your Cotton',
+                  style: AppTypography.labelLarge.copyWith(
+                    color: AppColors.deepCharcoal,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: AppColors.surface,
+                  foregroundColor: AppColors.deepCharcoal,
+                  side: const BorderSide(color: AppColors.border),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                    vertical: 14,
+                  ),
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: AppSpacing.roundedMd,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    final heroImage = (imageUrl != null && imageUrl.trim().isNotEmpty)
+        ? Image.network(
+            imageUrl,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => Image.asset(
+              'assets/images/auth_linen_hero.jpg',
+              fit: BoxFit.cover,
+            ),
+          )
+        : Image.asset('assets/images/auth_linen_hero.jpg', fit: BoxFit.cover);
+
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.warmCream,
+        borderRadius: AppSpacing.roundedXl,
+        border: Border.all(color: AppColors.borderSubtle),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: isMobile
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(height: 210, child: heroImage),
+                textBlock,
+              ],
+            )
+          : SizedBox(
+              height: 380,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(flex: 48, child: textBlock),
+                  Expanded(flex: 52, child: heroImage),
+                ],
+              ),
+            ),
+    );
+  }
+
+  Widget _buildCategorySection(
+    AsyncValue<List<CustomerCategory>> categoriesAsync,
+    bool isMobile,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _SectionHeader(
+          title: 'Shop by Category',
+          subtitle:
+              'Natural weaves tailored for bedroom, bath, and daily wear.',
+          actionLabel: 'View All Categories',
+          onAction: () => context.push('/categories'),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        categoriesAsync.when(
+          loading: () => const SizedBox(
+            height: 180,
+            child: Center(
+              child: CircularProgressIndicator(color: AppColors.earthBrown),
+            ),
+          ),
+          error: (_, _) =>
+              _buildEmptySection('Categories currently unavailable.'),
+          data: (categories) {
+            final active = categories.where((c) => c.active).toList();
+            if (active.isEmpty) {
+              return _buildEmptySection('No active categories available.');
+            }
+            final displayCats = active.take(8).toList();
+            final screenWidth = MediaQuery.of(context).size.width;
+            final cols = screenWidth >= 960 ? 4 : (screenWidth >= 600 ? 2 : 1);
+
+            return GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: displayCats.length,
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: cols,
+                crossAxisSpacing: AppSpacing.md,
+                mainAxisSpacing: AppSpacing.md,
+                childAspectRatio: cols == 1 ? 1.8 : 1.05,
+              ),
+              itemBuilder: (context, index) =>
+                  _CategoryCard(category: displayCats[index]),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFeaturedSection(
+    AsyncValue<List<CustomerProduct>> featuredAsync,
+    bool isMobile,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _SectionHeader(
+          title: 'Featured Cotton Pieces',
+          subtitle: 'GOTS-certified weaves from our Pollachi and Tiruppur partner looms.',
+          actionLabel: 'Browse All',
+          onAction: () => context.push('/products'),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        featuredAsync.when(
+          loading: () => const SizedBox(
+            height: 240,
+            child: Center(
+              child: CircularProgressIndicator(color: AppColors.earthBrown),
+            ),
+          ),
+          error: (_, _) =>
+              _buildEmptySection('Unable to load featured catalog.'),
+          data: (products) {
+            if (products.isEmpty) {
+              return _buildEmptySection('Products will be available soon.');
+            }
+            final screenWidth = MediaQuery.of(context).size.width;
+            final cols = screenWidth >= 1024 ? 4 : (screenWidth >= 640 ? 2 : 1);
+
+            return GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: products.length,
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: cols,
+                crossAxisSpacing: AppSpacing.md,
+                mainAxisSpacing: AppSpacing.md,
+                childAspectRatio: cols == 1 ? 0.95 : 0.72,
+              ),
+              itemBuilder: (context, index) =>
+                  CustomerProductCard(product: products[index]),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTransparencyBanner(bool isMobile) {
+    final imagePanel = Image.asset(
+      'assets/images/auth_farm_hero.jpg',
+      fit: BoxFit.cover,
+    );
+
+    final copyPanel = Container(
+      padding: EdgeInsets.all(isMobile ? AppSpacing.lg : AppSpacing.xxl),
+      color: AppColors.warmCream,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            'FARM-TO-LOOM TRANSPARENCY',
+            style: AppTypography.labelSmall.copyWith(
+              color: AppColors.earthBrown,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.1,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            'Every KKV Cotton label unlocks its real harvest story.',
+            style:
+                (isMobile
+                        ? AppTypography.headlineSmall
+                        : AppTypography.displaySmall)
+                    .copyWith(
+                      color: AppColors.deepCharcoal,
+                      fontWeight: FontWeight.w700,
+                      height: 1.2,
+                    ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Text(
+            'Scan the woven tag or enter a lot code to inspect farm coordinates, rain-fed harvest dates, ginning mill logs, and handloom weaver certifications.',
+            style: AppTypography.bodyMedium.copyWith(
+              color: AppColors.textSecondary,
+              height: 1.5,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          ElevatedButton.icon(
+            onPressed: () => context.push('/traceability'),
+            icon: const Icon(Icons.verified_outlined, size: 18),
+            label: Text(
+              'Explore Traceability Passport',
+              style: AppTypography.labelLarge.copyWith(
+                color: AppColors.cottonWhite,
+              ),
+            ),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.earthBrownDark,
+              foregroundColor: AppColors.cottonWhite,
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.lg,
+                vertical: 14,
+              ),
+              shape: const RoundedRectangleBorder(
+                borderRadius: AppSpacing.roundedMd,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.warmCream,
+        borderRadius: AppSpacing.roundedXl,
+        border: Border.all(color: AppColors.borderSubtle),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: isMobile
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(height: 200, child: imagePanel),
+                copyPanel,
+              ],
+            )
+          : SizedBox(
+              height: 310,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(flex: 42, child: imagePanel),
+                  Expanded(flex: 58, child: copyPanel),
+                ],
+              ),
+            ),
+    );
+  }
+
+  Widget _buildEmptySection(String message) {
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.xl),
+      decoration: BoxDecoration(
+        color: AppColors.warmCream.withValues(alpha: 0.4),
+        borderRadius: AppSpacing.roundedMd,
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        message,
+        style: AppTypography.bodyMedium.copyWith(color: AppColors.textTertiary),
+      ),
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final String actionLabel;
+  final VoidCallback onAction;
+
+  const _SectionHeader({
+    required this.title,
+    required this.subtitle,
+    required this.actionLabel,
+    required this.onAction,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isMobile = ResponsiveLayout.isMobile(context);
+    final titleBlock = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: AppTypography.headlineMedium.copyWith(
+            color: AppColors.deepCharcoal,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          subtitle,
+          style: AppTypography.bodySmall.copyWith(
+            color: AppColors.textSecondary,
+          ),
+        ),
+      ],
+    );
+
+    final actionWidget = InkWell(
+      onTap: onAction,
+      borderRadius: AppSpacing.roundedSm,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              actionLabel,
+              style: AppTypography.labelLarge.copyWith(
+                color: AppColors.deepCharcoal,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(width: 4),
+            const Icon(
+              Icons.arrow_forward,
+              size: 15,
+              color: AppColors.deepCharcoal,
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (isMobile) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          titleBlock,
+          const SizedBox(height: AppSpacing.xs),
+          Align(alignment: Alignment.centerRight, child: actionWidget),
+        ],
+      );
+    }
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Expanded(child: titleBlock),
+        const SizedBox(width: AppSpacing.md),
+        actionWidget,
+      ],
+    );
+  }
+}
+
+class _CategoryCard extends StatelessWidget {
+  final CustomerCategory category;
+
+  const _CategoryCard({required this.category});
+
+  @override
+  Widget build(BuildContext context) {
+    final productCount = category.productCount ?? 0;
+    final subtitleText = productCount > 0
+        ? '$productCount products'
+        : 'Explore weaves';
+
+    return InkWell(
+      onTap: () => context.push('/categories/${category.slug}'),
+      borderRadius: AppSpacing.roundedLg,
+      child: Container(
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: AppSpacing.roundedLg,
+          border: Border.all(color: AppColors.borderSubtle),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Container(
+                color: AppColors.warmCream,
+                child:
+                    (category.imageUrl != null &&
+                        category.imageUrl!.trim().isNotEmpty)
+                    ? Image.network(
+                        AppConfig.resolveMediaUrl(category.imageUrl!),
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => const Center(
+                          child: Icon(
+                            Icons.texture,
+                            color: AppColors.earthBrown,
+                            size: 32,
+                          ),
+                        ),
+                      )
+                    : const Center(
+                        child: Icon(
+                          Icons.texture,
+                          color: AppColors.earthBrown,
+                          size: 32,
+                        ),
+                      ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: AppSpacing.sm,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          category.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.titleLarge.copyWith(
+                            color: AppColors.deepCharcoal,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitleText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.bodySmall.copyWith(
+                            color: AppColors.textTertiary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  const Icon(
+                    Icons.arrow_forward,
+                    size: 16,
+                    color: AppColors.textSecondary,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
